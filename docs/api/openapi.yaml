@@ -1,0 +1,553 @@
+openapi: 3.0.3
+info:
+  title: SGIRI Distribuido — API de Servicio de Incidencias (SVC-INC)
+  version: 1.0.0
+  description: |
+    Contrato REST del microservicio principal **servicio-incidencias (`SVC-INC`)**
+    de **SGIRI Distribuido** (Sistema de Gestión de Incidencias Técnicas para un
+    proveedor de servicios de internet).
+
+    El servicio gestiona el ciclo de vida de los tickets de incidencias: registro,
+    consulta paginada, seguimiento por identificador, asignación de técnicos,
+    control de transiciones de estado y cumplimiento de SLA. Se expone detrás del
+    API Gateway (`GW-01`), que valida tokens **Bearer JWT** (RNF-05) y aplica un
+    límite de tasa de **120 solicitudes/minuto por usuario** (y 200 usuarios
+    concurrentes en pico según RNF-04).
+
+    Reglas operativas heredadas del ADR-002:
+    - Trazabilidad distribuida mediante encabezado `X-Correlation-Id`.
+    - Prevención de duplicados en creación (`POST`) mediante `Idempotency-Key`.
+    - Formato único `ErrorResponse` para todas las respuestas de error.
+  contact:
+    name: César Abraham Macías Vásquez — Calidad SGIRI (ISR-701)
+    email: cmaciasv4@uteq.edu.ec
+
+servers:
+  - url: http://localhost:8080
+    description: API Gateway (GW-01) en entorno local
+  - url: http://localhost:8082
+    description: Acceso directo a servicio-incidencias (SVC-INC) en desarrollo
+
+tags:
+  - name: Incidencias
+    description: Operaciones del ciclo de vida de tickets de incidencias técnicas
+
+paths:
+  /api/v1/incidencias:
+    get:
+      tags:
+        - Incidencias
+      summary: Listar incidencias con paginación y filtros
+      description: |
+        Devuelve un listado paginado de tickets de incidencias registrados en `SVC-INC`.
+        Permite filtrar por estado del ticket, zona de cobertura, técnico asignado o fecha
+        de creación, ordenando por prioridad o vencimiento de SLA (RF-04, RF-08).
+      operationId: listarIncidencias
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - name: page
+          in: query
+          description: Número de página solicitada (inicia en 1).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            default: 1
+          example: 1
+        - name: limit
+          in: query
+          description: Cantidad máxima de registros por página (máximo 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 50
+            default: 10
+          example: 10
+        - name: estado
+          in: query
+          description: Filtrar por estado actual del ticket.
+          required: false
+          schema:
+            $ref: '#/components/schemas/EstadoIncidencia'
+          example: ASIGNADO
+        - name: zona
+          in: query
+          description: Filtrar por zona operativa de red.
+          required: false
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
+          example: Quevedo centro
+        - name: tecnicoId
+          in: query
+          description: Filtrar por identificador del técnico asignado.
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          example: 1
+        - name: fechaDesde
+          in: query
+          description: Fecha inicial de registro (formato ISO-8601 YYYY-MM-DD).
+          required: false
+          schema:
+            type: string
+            format: date
+          example: '2026-12-01'
+      responses:
+        '200':
+          description: Listado paginado de incidencias obtenido correctamente.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidenciaPaginadaResponse'
+        '400':
+          description: Parámetros de consulta o paginación inválidos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T10:15:00Z'
+                status: 400
+                error: Bad Request
+                message: Los parámetros de consulta contienen valores inválidos.
+                path: /api/v1/incidencias
+                correlationId: 7f8a9c10-2b3d-4e5f-9a1b-0c1d2e3f4a5b
+                details:
+                  - field: limit
+                    issue: El valor máximo permitido para limit es 50.
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: No existen registros para el técnico o zona especificada en el filtro.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T10:15:05Z'
+                status: 404
+                error: Not Found
+                message: No se encontraron incidencias asociadas al técnico 999.
+                path: /api/v1/incidencias
+                correlationId: 7f8a9c10-2b3d-4e5f-9a1b-0c1d2e3f4a5b
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      tags:
+        - Incidencias
+      summary: Registrar una nueva incidencia técnica
+      description: |
+        Crea un nuevo ticket de incidencia en estado inicial `ABIERTO` y calcula su
+        tiempo límite de SLA según la prioridad y tipo de falla (RF-01). Requiere
+        autenticación Bearer JWT y soporta `Idempotency-Key` para evitar duplicados
+        ante reintentos de red (ADR-002).
+      operationId: crearIncidencia
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - name: Idempotency-Key
+          in: header
+          description: Clave única generada por el cliente para garantizar idempotencia en reintentos.
+          required: false
+          schema:
+            type: string
+            format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+      requestBody:
+        required: true
+        description: Datos mínimos del cliente y descripción técnica de la falla reportada.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidenciaCreateRequest'
+      responses:
+        '201':
+          description: Incidencia registrada correctamente y número de ticket asignado.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Location:
+              description: URI del recurso creado.
+              schema:
+                type: string
+                example: /api/v1/incidencias/104
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidenciaResponse'
+        '400':
+          description: Datos de entrada inválidos o campos obligatorios faltantes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T10:16:10Z'
+                status: 400
+                error: Bad Request
+                message: Error de validación en los datos de la incidencia.
+                path: /api/v1/incidencias
+                correlationId: 2b91c4e0-4c11-4d22-8f12-9a8b7c6d5e4f
+                details:
+                  - field: descripcion
+                    issue: La descripción de la falla es obligatoria y debe tener al menos 10 caracteres.
+                  - field: clienteCorreo
+                    issue: El formato del correo electrónico no es válido.
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: La cédula o contrato de cliente referenciado no existe en el padrón de suscriptores.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T10:16:15Z'
+                status: 404
+                error: Not Found
+                message: No existe un cliente registrado con la cédula 1209999999.
+                path: /api/v1/incidencias
+                correlationId: 2b91c4e0-4c11-4d22-8f12-9a8b7c6d5e4f
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT emitido tras autenticación y validado en el API Gateway (GW-01).
+
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      description: Identificador único de correlación para trazabilidad entre microservicios.
+      required: false
+      schema:
+        type: string
+        format: uuid
+      example: 7f8a9c10-2b3d-4e5f-9a1b-0c1d2e3f4a5b
+
+  headers:
+    CorrelationId:
+      description: Identificador de correlación propagado o generado por SVC-INC.
+      schema:
+        type: string
+        format: uuid
+        example: 7f8a9c10-2b3d-4e5f-9a1b-0c1d2e3f4a5b
+
+  responses:
+    UnauthorizedError:
+      description: Token JWT ausente, expirado o con firma inválida.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            timestamp: '2026-12-02T10:15:30Z'
+            status: 401
+            error: Unauthorized
+            message: Se requiere un token Bearer JWT válido para acceder a este recurso.
+            path: /api/v1/incidencias
+            correlationId: 9d12e3f4-1122-4a33-9b44-556677889900
+
+    InternalServerError:
+      description: Error interno inesperado al procesar la solicitud en SVC-INC.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            timestamp: '2026-12-02T10:15:45Z'
+            status: 500
+            error: Internal Server Error
+            message: Ocurrió un error interno inesperado al procesar la incidencia.
+            path: /api/v1/incidencias
+            correlationId: a1b2c3d4-e5f6-4789-9012-3456789abcde
+
+  schemas:
+    EstadoIncidencia:
+      type: string
+      description: Estados válidos del ciclo de vida de un ticket en SGIRI.
+      enum:
+        - ABIERTO
+        - ASIGNADO
+        - EN_PROCESO
+        - RESUELTO
+        - CERRADO
+      example: ABIERTO
+
+    TipoFalla:
+      type: string
+      description: Clasificación técnica de la falla reportada por el suscriptor.
+      enum:
+        - FIBRA
+        - ROUTER
+        - NODO
+        - LATENCIA
+        - OTRO
+      example: FIBRA
+
+    PrioridadIncidencia:
+      type: string
+      description: Nivel de prioridad que determina el plazo objetivo del SLA.
+      enum:
+        - CRITICA
+        - ALTA
+        - MEDIA
+        - BAJA
+      example: ALTA
+
+    IncidenciaCreateRequest:
+      type: object
+      required:
+        - clienteCedula
+        - clienteNombre
+        - clienteCorreo
+        - zona
+        - tipoFalla
+        - prioridad
+        - titulo
+        - descripcion
+      properties:
+        clienteCedula:
+          type: string
+          pattern: '^[0-9]{10}$'
+          description: Número de cédula ecuatoriana del suscriptor afectado (10 dígitos).
+          example: '1205489321'
+        clienteNombre:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: Carlos Andrés Mendoza
+        clienteCorreo:
+          type: string
+          format: email
+          maxLength: 120
+          example: cmendoza@ejemplo.ec
+        clienteTelefono:
+          type: string
+          pattern: '^09[0-9]{8}$'
+          example: '0994123456'
+        zona:
+          type: string
+          minLength: 2
+          maxLength: 60
+          description: Zona geográfica de cobertura del proveedor.
+          example: Quevedo centro
+        direccionReferencia:
+          type: string
+          maxLength: 180
+          example: Av. 7 de Octubre y Calle Sexta, edificio esquinero
+        tipoFalla:
+          $ref: '#/components/schemas/TipoFalla'
+        prioridad:
+          $ref: '#/components/schemas/PrioridadIncidencia'
+        titulo:
+          type: string
+          minLength: 5
+          maxLength: 120
+          example: Corte total de fibra óptica en sector sur
+        descripcion:
+          type: string
+          minLength: 10
+          maxLength: 1000
+          example: El router ONT presenta luz LOS en rojo de forma continua desde las 08:30.
+
+    IncidenciaResponse:
+      type: object
+      required:
+        - id
+        - numeroTicket
+        - clienteCedula
+        - clienteNombre
+        - clienteCorreo
+        - zona
+        - tipoFalla
+        - prioridad
+        - estado
+        - titulo
+        - descripcion
+        - slaHoras
+        - slaVencimientoEn
+        - creadoEn
+        - actualizadoEn
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 104
+        numeroTicket:
+          type: string
+          example: INC-2026-0104
+        clienteCedula:
+          type: string
+          example: '1205489321'
+        clienteNombre:
+          type: string
+          example: Carlos Andrés Mendoza
+        clienteCorreo:
+          type: string
+          format: email
+          example: cmendoza@ejemplo.ec
+        clienteTelefono:
+          type: string
+          nullable: true
+          example: '0994123456'
+        zona:
+          type: string
+          example: Quevedo centro
+        direccionReferencia:
+          type: string
+          nullable: true
+          example: Av. 7 de Octubre y Calle Sexta, edificio esquinero
+        tipoFalla:
+          $ref: '#/components/schemas/TipoFalla'
+        prioridad:
+          $ref: '#/components/schemas/PrioridadIncidencia'
+        estado:
+          $ref: '#/components/schemas/EstadoIncidencia'
+        titulo:
+          type: string
+          example: Corte total de fibra óptica en sector sur
+        descripcion:
+          type: string
+          example: El router ONT presenta luz LOS en rojo de forma continua desde las 08:30.
+        tecnicoId:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1
+        tecnicoNombre:
+          type: string
+          nullable: true
+          example: Luis Vera
+        slaHoras:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 4
+        slaVencimientoEn:
+          type: string
+          format: date-time
+          example: '2026-12-02T14:16:00Z'
+        creadoEn:
+          type: string
+          format: date-time
+          example: '2026-12-02T10:16:00Z'
+        actualizadoEn:
+          type: string
+          format: date-time
+          example: '2026-12-02T10:16:00Z'
+
+    PaginacionMeta:
+      type: object
+      required:
+        - page
+        - limit
+        - totalItems
+        - totalPages
+        - hasNext
+        - hasPrev
+      properties:
+        page:
+          type: integer
+          format: int32
+          example: 1
+        limit:
+          type: integer
+          format: int32
+          example: 10
+        totalItems:
+          type: integer
+          format: int64
+          example: 24
+        totalPages:
+          type: integer
+          format: int32
+          example: 3
+        hasNext:
+          type: boolean
+          example: true
+        hasPrev:
+          type: boolean
+          example: false
+
+    IncidenciaPaginadaResponse:
+      type: object
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IncidenciaResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginacionMeta'
+
+    ErrorDetail:
+      type: object
+      required:
+        - field
+        - issue
+      properties:
+        field:
+          type: string
+          example: descripcion
+        issue:
+          type: string
+          example: La descripción de la falla es obligatoria.
+
+    ErrorResponse:
+      type: object
+      description: Formato único estándar para todas las respuestas de error de SVC-INC.
+      required:
+        - timestamp
+        - status
+        - error
+        - message
+        - path
+        - correlationId
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-02T10:15:00Z'
+        status:
+          type: integer
+          format: int32
+          example: 400
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: Error de validación en los datos enviados.
+        path:
+          type: string
+          example: /api/v1/incidencias
+        correlationId:
+          type: string
+          format: uuid
+          example: 7f8a9c10-2b3d-4e5f-9a1b-0c1d2e3f4a5b
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
