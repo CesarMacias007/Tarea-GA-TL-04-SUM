@@ -225,6 +225,285 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/incidencias/{incidenciaId}:
+    parameters:
+      - $ref: '#/components/parameters/IncidenciaIdPath'
+      - $ref: '#/components/parameters/CorrelationIdHeader'
+
+    get:
+      tags:
+        - Incidencias
+      summary: Consultar detalle de una incidencia por identificador
+      description: |
+        Obtiene la información completa de un ticket por su identificador numérico,
+        incluyendo el resumen del técnico asignado consultado a `SVC-TEC` cuando
+        corresponda (RF-07, ADR-002).
+      operationId: obtenerIncidenciaPorId
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Detalle de la incidencia obtenido correctamente.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidenciaDetalleResponse'
+        '400':
+          description: El identificador de la incidencia no tiene un formato numérico válido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:35:00Z'
+                status: 400
+                error: Bad Request
+                message: El identificador de la incidencia debe ser un entero positivo.
+                path: /api/v1/incidencias/abc
+                correlationId: 3c4d5e6f-1111-4222-8333-444455556666
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: La incidencia solicitada no existe.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:35:05Z'
+                status: 404
+                error: Not Found
+                message: La incidencia 999 no existe.
+                path: /api/v1/incidencias/999
+                correlationId: 3c4d5e6f-1111-4222-8333-444455556666
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      tags:
+        - Incidencias
+      summary: Actualizar los datos técnicos de una incidencia existente
+      description: |
+        Reemplaza los campos editables de un ticket (zona, dirección de referencia,
+        tipo de falla, prioridad, título, descripción y teléfono de contacto) mientras
+        no se encuentre en estado `CERRADO` (RF-01).
+      operationId: actualizarIncidencia
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        description: Datos actualizados de la incidencia técnica.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidenciaUpdateRequest'
+      responses:
+        '200':
+          description: Incidencia actualizada correctamente.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidenciaResponse'
+        '400':
+          description: Datos de actualización inválidos o campos obligatorios omitidos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:36:00Z'
+                status: 400
+                error: Bad Request
+                message: Error de validación al actualizar la incidencia.
+                path: /api/v1/incidencias/104
+                correlationId: 4d5e6f7a-2222-4333-9444-555566667777
+                details:
+                  - field: prioridad
+                    issue: La prioridad debe ser CRITICA, ALTA, MEDIA o BAJA.
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: No se encontró la incidencia que se intenta actualizar.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:36:05Z'
+                status: 404
+                error: Not Found
+                message: La incidencia 999 no existe.
+                path: /api/v1/incidencias/999
+                correlationId: 4d5e6f7a-2222-4333-9444-555566667777
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidencias/{incidenciaId}/asignacion:
+    parameters:
+      - $ref: '#/components/parameters/IncidenciaIdPath'
+      - $ref: '#/components/parameters/CorrelationIdHeader'
+
+    patch:
+      tags:
+        - Incidencias
+      summary: Asignar o reasignar un técnico a la incidencia
+      description: |
+        Vincula la incidencia a un técnico activo consultado en `SVC-TEC` y transiciona
+        el estado a `ASIGNADO` (RF-03). Si el ticket ya tenía un técnico o presenta SLA
+        vencido, registra el motivo de reasignación en el historial (RF-09).
+      operationId: asignarTecnicoIncidencia
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        description: Identificador del técnico asignado y motivo opcional de reasignación.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AsignacionTecnicoRequest'
+      responses:
+        '200':
+          description: Técnico asignado o reasignado correctamente a la incidencia.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidenciaResponse'
+        '400':
+          description: El cuerpo de la solicitud es inválido o falta `tecnicoId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:37:00Z'
+                status: 400
+                error: Bad Request
+                message: Error de validación en la asignación del técnico.
+                path: /api/v1/incidencias/104/asignacion
+                correlationId: 5e6f7a8b-3333-4444-8555-666677778888
+                details:
+                  - field: tecnicoId
+                    issue: El identificador del técnico debe ser un entero positivo.
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: No existe la incidencia o el técnico especificado en `SVC-TEC`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:37:05Z'
+                status: 404
+                error: Not Found
+                message: El técnico 99 no existe o no se encuentra activo.
+                path: /api/v1/incidencias/104/asignacion
+                correlationId: 5e6f7a8b-3333-4444-8555-666677778888
+        '409':
+          description: Conflicto de negocio; un ticket en estado `CERRADO` no puede reasignarse (RF-09).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:37:10Z'
+                status: 409
+                error: Conflict
+                message: No es posible reasignar la incidencia 104 porque se encuentra en estado CERRADO.
+                path: /api/v1/incidencias/104/asignacion
+                correlationId: 5e6f7a8b-3333-4444-8555-666677778888
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidencias/{incidenciaId}/estado:
+    parameters:
+      - $ref: '#/components/parameters/IncidenciaIdPath'
+      - $ref: '#/components/parameters/CorrelationIdHeader'
+
+    patch:
+      tags:
+        - Incidencias
+      summary: Actualizar el estado operativo de la incidencia
+      description: |
+        Registra el avance del trabajo técnico (`EN_PROCESO`, `RESUELTO`, `CERRADO`),
+        detiene el conteo de SLA al resolverse y exige nota de cierre cuando pasa a
+        `RESUELTO` (RF-05). Rechaza transiciones inválidas con `409 Conflict` (RF-11).
+      operationId: actualizarEstadoIncidencia
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        description: Nuevo estado destino y nota técnica opcional.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CambioEstadoRequest'
+      responses:
+        '200':
+          description: Estado de la incidencia actualizado correctamente.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidenciaResponse'
+        '400':
+          description: Estado no reconocido o falta nota de cierre al marcar como `RESUELTO`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:38:00Z'
+                status: 400
+                error: Bad Request
+                message: Error de validación al cambiar el estado de la incidencia.
+                path: /api/v1/incidencias/104/estado
+                correlationId: 6f7a8b9c-4444-4555-9666-777788889999
+                details:
+                  - field: notaCierre
+                    issue: La nota de cierre es obligatoria cuando el estado destino es RESUELTO.
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: La incidencia especificada no existe.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:38:05Z'
+                status: 404
+                error: Not Found
+                message: La incidencia 999 no existe.
+                path: /api/v1/incidencias/999/estado
+                correlationId: 6f7a8b9c-4444-4555-9666-777788889999
+        '409':
+          description: Transición de estado no permitida según la máquina de estados (RF-11).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-02T16:38:10Z'
+                status: 409
+                error: Conflict
+                message: Transición no permitida de ABIERTO a CERRADO; debe pasar por ASIGNADO y RESUELTO.
+                path: /api/v1/incidencias/104/estado
+                correlationId: 6f7a8b9c-4444-4555-9666-777788889999
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -234,6 +513,17 @@ components:
       description: Token JWT emitido tras autenticación y validado en el API Gateway (GW-01).
 
   parameters:
+    IncidenciaIdPath:
+      name: incidenciaId
+      in: path
+      description: Identificador numérico único de la incidencia.
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 104
+
     CorrelationIdHeader:
       name: X-Correlation-Id
       in: header
@@ -369,6 +659,114 @@ components:
           minLength: 10
           maxLength: 1000
           example: El router ONT presenta luz LOS en rojo de forma continua desde las 08:30.
+
+    IncidenciaUpdateRequest:
+      type: object
+      required:
+        - zona
+        - tipoFalla
+        - prioridad
+        - titulo
+        - descripcion
+      properties:
+        clienteTelefono:
+          type: string
+          pattern: '^09[0-9]{8}$'
+          example: '0994123456'
+        zona:
+          type: string
+          minLength: 2
+          maxLength: 60
+          example: Quevedo centro
+        direccionReferencia:
+          type: string
+          maxLength: 180
+          example: Av. 7 de Octubre y Calle Sexta, segundo piso
+        tipoFalla:
+          $ref: '#/components/schemas/TipoFalla'
+        prioridad:
+          $ref: '#/components/schemas/PrioridadIncidencia'
+        titulo:
+          type: string
+          minLength: 5
+          maxLength: 120
+          example: Corte total de fibra óptica en sector sur (actualizado)
+        descripcion:
+          type: string
+          minLength: 10
+          maxLength: 1000
+          example: Se confirma daño en acometida externa tras verificación telefónica.
+
+    AsignacionTecnicoRequest:
+      type: object
+      required:
+        - tecnicoId
+      properties:
+        tecnicoId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Identificador del técnico disponible registrado en SVC-TEC.
+          example: 1
+        motivoReasignacion:
+          type: string
+          minLength: 5
+          maxLength: 250
+          description: Motivo obligatorio cuando se reasigna un ticket con SLA vencido (RF-09).
+          example: Reasignado por cercanía geográfica al sector Quevedo centro.
+
+    CambioEstadoRequest:
+      type: object
+      required:
+        - estado
+      properties:
+        estado:
+          $ref: '#/components/schemas/EstadoIncidencia'
+        notaCierre:
+          type: string
+          minLength: 5
+          maxLength: 500
+          description: Descripción técnica de solución o avance; obligatoria si estado es RESUELTO (RF-05).
+          example: Se reemplaza conector SC/APC en caja NAP y se restablece enlace óptico a -18 dBm.
+
+    TecnicoResumen:
+      type: object
+      description: Resumen del técnico obtenido sincrónicamente desde SVC-TEC (ADR-002).
+      required:
+        - id
+        - nombre
+        - zona
+        - disponible
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        nombre:
+          type: string
+          example: Luis Vera
+        zona:
+          type: string
+          example: Quevedo centro
+        disponible:
+          type: boolean
+          example: true
+        casosAbiertos:
+          type: integer
+          format: int32
+          example: 2
+
+    IncidenciaDetalleResponse:
+      allOf:
+        - $ref: '#/components/schemas/IncidenciaResponse'
+        - type: object
+          properties:
+            notaCierre:
+              type: string
+              nullable: true
+              example: null
+            tecnicoDetalle:
+              $ref: '#/components/schemas/TecnicoResumen'
 
     IncidenciaResponse:
       type: object
