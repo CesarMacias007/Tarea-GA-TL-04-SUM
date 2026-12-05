@@ -1,21 +1,20 @@
 openapi: 3.0.3
 info:
-  title: SGIRI Distribuido — API de Servicio de Incidencias (SVC-INC)
+  title: SGIRI Distribuido — API de Servicio de Incidencias (svc-incidencias)
   version: 1.0.0
   description: |
-    Contrato REST del microservicio principal **servicio-incidencias (`SVC-INC`)**
-    de **SGIRI Distribuido** (Sistema de Gestión de Incidencias Técnicas para un
-    proveedor de servicios de internet).
+    Contrato REST/JSON del microservicio principal **servicio-incidencias (`svc-incidencias`)**
+    de **SGIRI Distribuido** (Sistema de Gestión de Incidencias Técnicas para proveedores
+    de servicios de internet).
 
-    El servicio gestiona el ciclo de vida de los tickets de incidencias: registro,
-    consulta paginada, seguimiento por identificador, asignación de técnicos,
-    control de transiciones de estado y cumplimiento de SLA. Se expone detrás del
-    API Gateway (`GW-01`), que valida tokens **Bearer JWT** (RNF-05) y aplica un
-    límite de tasa de **120 solicitudes/minuto por usuario** (y 200 usuarios
-    concurrentes en pico según RNF-04).
+    Atiende el proceso central del negocio: registro de tickets, consulta paginada y por
+    identificador, actualización de datos técnicos, asignación/reasignación a técnicos y
+    control estricto de transiciones de estado y SLA. Se expone detrás del API Gateway
+    (`GW-01`), que valida tokens **Bearer JWT** (RNF-05) y aplica un límite de tasa de
+    **120 solicitudes/minuto por usuario** (capacidad pico de 200 usuarios según RNF-04).
 
-    Reglas operativas heredadas del ADR-002:
-    - Trazabilidad distribuida mediante encabezado `X-Correlation-Id`.
+    Reglas operativas del ADR-002 integradas en el contrato:
+    - Trazabilidad distribuida mediante `X-Correlation-Id`.
     - Prevención de duplicados en creación (`POST`) mediante `Idempotency-Key`.
     - Formato único `ErrorResponse` para todas las respuestas de error.
   contact:
@@ -24,25 +23,25 @@ info:
 
 servers:
   - url: http://localhost:8080
-    description: API Gateway (GW-01) en entorno local
+    description: API Gateway local (GW-01)
   - url: http://localhost:8082
-    description: Acceso directo a servicio-incidencias (SVC-INC) en desarrollo
+    description: Acceso directo a svc-incidencias en desarrollo
 
 tags:
-  - name: Incidencias
+  - name: Tickets
     description: Operaciones del ciclo de vida de tickets de incidencias técnicas
 
 paths:
-  /api/v1/incidencias:
+  /api/v1/tickets:
     get:
       tags:
-        - Incidencias
-      summary: Listar incidencias con paginación y filtros
+        - Tickets
+      summary: Listar tickets de incidencias con paginación y filtros
       description: |
-        Devuelve un listado paginado de tickets de incidencias registrados en `SVC-INC`.
-        Permite filtrar por estado del ticket, zona de cobertura, técnico asignado o fecha
-        de creación, ordenando por prioridad o vencimiento de SLA (RF-04, RF-08).
-      operationId: listarIncidencias
+        Devuelve un listado paginado de tickets registrados en `svc-incidencias`.
+        Permite filtrar por estado, zona operativa, técnico asignado o fecha de registro,
+        ordenando por vencimiento del SLA o prioridad (RF-04, RF-08).
+      operationId: listarTickets
       security:
         - bearerAuth: []
       parameters:
@@ -73,11 +72,11 @@ paths:
           description: Filtrar por estado actual del ticket.
           required: false
           schema:
-            $ref: '#/components/schemas/EstadoIncidencia'
+            $ref: '#/components/schemas/EstadoTicket'
           example: ASIGNADO
         - name: zona
           in: query
-          description: Filtrar por zona operativa de red.
+          description: Filtrar por zona geográfica de cobertura.
           required: false
           schema:
             type: string
@@ -95,7 +94,7 @@ paths:
           example: 1
         - name: fechaDesde
           in: query
-          description: Fecha inicial de registro (formato ISO-8601 YYYY-MM-DD).
+          description: Fecha inicial de registro en formato ISO-8601 (YYYY-MM-DD).
           required: false
           schema:
             type: string
@@ -103,14 +102,14 @@ paths:
           example: '2026-12-01'
       responses:
         '200':
-          description: Listado paginado de incidencias obtenido correctamente.
+          description: Listado paginado de tickets obtenido correctamente.
           headers:
             X-Correlation-Id:
               $ref: '#/components/headers/CorrelationId'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidenciaPaginadaResponse'
+                $ref: '#/components/schemas/TicketPaginadoResponse'
         '400':
           description: Parámetros de consulta o paginación inválidos.
           content:
@@ -118,11 +117,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T10:15:00Z'
+                timestamp: '2026-12-05T09:10:00Z'
                 status: 400
                 error: Bad Request
                 message: Los parámetros de consulta contienen valores inválidos.
-                path: /api/v1/incidencias
+                path: /api/v1/tickets
                 correlationId: 7f8a9c10-2b3d-4e5f-9a1b-0c1d2e3f4a5b
                 details:
                   - field: limit
@@ -130,31 +129,31 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
-          description: No existen registros para el técnico o zona especificada en el filtro.
+          description: No existen tickets asociados al técnico o zona indicada en el filtro.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T10:15:05Z'
+                timestamp: '2026-12-05T09:10:05Z'
                 status: 404
                 error: Not Found
-                message: No se encontraron incidencias asociadas al técnico 999.
-                path: /api/v1/incidencias
+                message: No se encontraron tickets asociados al técnico 999.
+                path: /api/v1/tickets
                 correlationId: 7f8a9c10-2b3d-4e5f-9a1b-0c1d2e3f4a5b
         '500':
           $ref: '#/components/responses/InternalServerError'
 
     post:
       tags:
-        - Incidencias
-      summary: Registrar una nueva incidencia técnica
+        - Tickets
+      summary: Registrar un nuevo ticket de incidencia
       description: |
-        Crea un nuevo ticket de incidencia en estado inicial `ABIERTO` y calcula su
-        tiempo límite de SLA según la prioridad y tipo de falla (RF-01). Requiere
-        autenticación Bearer JWT y soporta `Idempotency-Key` para evitar duplicados
-        ante reintentos de red (ADR-002).
-      operationId: crearIncidencia
+        Crea un ticket en estado inicial `ABIERTO`, calcula su plazo límite de SLA
+        según prioridad y emite el evento asíncrono `ticket.creado` para notificaciones
+        sin bloquear el alta (RF-01, RNF-02). Soporta `Idempotency-Key` para evitar
+        duplicados en reintentos (ADR-002).
+      operationId: crearTicket
       security:
         - bearerAuth: []
       parameters:
@@ -173,10 +172,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/IncidenciaCreateRequest'
+              $ref: '#/components/schemas/TicketCreateRequest'
       responses:
         '201':
-          description: Incidencia registrada correctamente y número de ticket asignado.
+          description: Ticket registrado correctamente (emite evento `ticket.creado`).
           headers:
             X-Correlation-Id:
               $ref: '#/components/headers/CorrelationId'
@@ -184,11 +183,11 @@ paths:
               description: URI del recurso creado.
               schema:
                 type: string
-                example: /api/v1/incidencias/104
+                example: /api/v1/tickets/104
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidenciaResponse'
+                $ref: '#/components/schemas/TicketResponse'
         '400':
           description: Datos de entrada inválidos o campos obligatorios faltantes.
           content:
@@ -196,11 +195,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T10:16:10Z'
+                timestamp: '2026-12-05T09:12:00Z'
                 status: 400
                 error: Bad Request
-                message: Error de validación en los datos de la incidencia.
-                path: /api/v1/incidencias
+                message: Error de validación en los datos del ticket.
+                path: /api/v1/tickets
                 correlationId: 2b91c4e0-4c11-4d22-8f12-9a8b7c6d5e4f
                 details:
                   - field: descripcion
@@ -210,106 +209,122 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
-          description: La cédula o contrato de cliente referenciado no existe en el padrón de suscriptores.
+          description: La cédula de suscriptor referenciada no existe en el directorio de clientes.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T10:16:15Z'
+                timestamp: '2026-12-05T09:12:05Z'
                 status: 404
                 error: Not Found
                 message: No existe un cliente registrado con la cédula 1209999999.
-                path: /api/v1/incidencias
+                path: /api/v1/tickets
                 correlationId: 2b91c4e0-4c11-4d22-8f12-9a8b7c6d5e4f
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/incidencias/{incidenciaId}:
+  /api/v1/tickets/{ticketId}:
     parameters:
-      - $ref: '#/components/parameters/IncidenciaIdPath'
+      - $ref: '#/components/parameters/TicketIdPath'
       - $ref: '#/components/parameters/CorrelationIdHeader'
 
     get:
       tags:
-        - Incidencias
-      summary: Consultar detalle de una incidencia por identificador
+        - Tickets
+      summary: Consultar detalle de un ticket por identificador
       description: |
-        Obtiene la información completa de un ticket por su identificador numérico,
-        incluyendo el resumen del técnico asignado consultado a `SVC-TEC` cuando
-        corresponda (RF-07, ADR-002).
-      operationId: obtenerIncidenciaPorId
+        Obtiene el detalle del ticket y consulta sincrónicamente a `svc-directorio`
+        (técnicos) cuando tiene un técnico asignado (RF-07, ADR-002). Si el servicio
+        de técnicos no responde dentro del tiempo límite, aplica degradación controlada.
+      operationId: obtenerTicketPorId
       security:
         - bearerAuth: []
       responses:
         '200':
-          description: Detalle de la incidencia obtenido correctamente.
+          description: Detalle del ticket obtenido correctamente.
           headers:
             X-Correlation-Id:
               $ref: '#/components/headers/CorrelationId'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidenciaDetalleResponse'
+                $ref: '#/components/schemas/TicketDetalleResponse'
         '400':
-          description: El identificador de la incidencia no tiene un formato numérico válido.
+          description: El identificador del ticket no tiene un formato numérico válido.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:35:00Z'
+                timestamp: '2026-12-05T09:15:00Z'
                 status: 400
                 error: Bad Request
-                message: El identificador de la incidencia debe ser un entero positivo.
-                path: /api/v1/incidencias/abc
+                message: El identificador del ticket debe ser un entero positivo.
+                path: /api/v1/tickets/abc
                 correlationId: 3c4d5e6f-1111-4222-8333-444455556666
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
-          description: La incidencia solicitada no existe.
+          description: El ticket solicitado no existe.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:35:05Z'
+                timestamp: '2026-12-05T09:15:05Z'
                 status: 404
                 error: Not Found
-                message: La incidencia 999 no existe.
-                path: /api/v1/incidencias/999
+                message: El ticket 999 no existe.
+                path: /api/v1/tickets/999
                 correlationId: 3c4d5e6f-1111-4222-8333-444455556666
         '500':
           $ref: '#/components/responses/InternalServerError'
-
-    put:
-      tags:
-        - Incidencias
-      summary: Actualizar los datos técnicos de una incidencia existente
-      description: |
-        Reemplaza los campos editables de un ticket (zona, dirección de referencia,
-        tipo de falla, prioridad, título, descripción y teléfono de contacto) mientras
-        no se encuentre en estado `CERRADO` (RF-01).
-      operationId: actualizarIncidencia
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        description: Datos actualizados de la incidencia técnica.
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IncidenciaUpdateRequest'
-      responses:
-        '200':
-          description: Incidencia actualizada correctamente.
+        '503':
+          description: Degradación controlada cuando el servicio de técnicos no responde o el circuito está abierto.
           headers:
             X-Correlation-Id:
               $ref: '#/components/headers/CorrelationId'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidenciaResponse'
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: '2026-12-05T09:15:10Z'
+                status: 503
+                error: Service Unavailable
+                message: El servicio de técnicos no está disponible temporalmente; intente nuevamente.
+                path: /api/v1/tickets/104
+                correlationId: 3c4d5e6f-1111-4222-8333-444455556666
+
+    put:
+      tags:
+        - Tickets
+      summary: Actualizar los datos técnicos de un ticket existente
+      description: |
+        Actualiza los campos editables de un ticket (zona, dirección de referencia,
+        tipo de falla, prioridad, título, descripción y teléfono de contacto) mientras
+        no se encuentre en estado `CERRADO` (RF-01).
+      operationId: actualizarTicket
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        description: Datos actualizados del ticket de incidencia.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketUpdateRequest'
+      responses:
+        '200':
+          description: Ticket actualizado correctamente.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
         '400':
           description: Datos de actualización inválidos o campos obligatorios omitidos.
           content:
@@ -317,11 +332,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:36:00Z'
+                timestamp: '2026-12-05T09:18:00Z'
                 status: 400
                 error: Bad Request
-                message: Error de validación al actualizar la incidencia.
-                path: /api/v1/incidencias/104
+                message: Error de validación al actualizar el ticket.
+                path: /api/v1/tickets/104
                 correlationId: 4d5e6f7a-2222-4333-9444-555566667777
                 details:
                   - field: prioridad
@@ -329,35 +344,36 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
-          description: No se encontró la incidencia que se intenta actualizar.
+          description: No se encontró el ticket que se intenta actualizar.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:36:05Z'
+                timestamp: '2026-12-05T09:18:05Z'
                 status: 404
                 error: Not Found
-                message: La incidencia 999 no existe.
-                path: /api/v1/incidencias/999
+                message: El ticket 999 no existe.
+                path: /api/v1/tickets/999
                 correlationId: 4d5e6f7a-2222-4333-9444-555566667777
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/incidencias/{incidenciaId}/asignacion:
+  /api/v1/tickets/{ticketId}/asignacion:
     parameters:
-      - $ref: '#/components/parameters/IncidenciaIdPath'
+      - $ref: '#/components/parameters/TicketIdPath'
       - $ref: '#/components/parameters/CorrelationIdHeader'
 
     patch:
       tags:
-        - Incidencias
-      summary: Asignar o reasignar un técnico a la incidencia
+        - Tickets
+      summary: Asignar o reasignar un técnico al ticket
       description: |
-        Vincula la incidencia a un técnico activo consultado en `SVC-TEC` y transiciona
-        el estado a `ASIGNADO` (RF-03). Si el ticket ya tenía un técnico o presenta SLA
-        vencido, registra el motivo de reasignación en el historial (RF-09).
-      operationId: asignarTecnicoIncidencia
+        Vincula el ticket a un técnico activo consultado en `svc-directorio` y cambia
+        su estado a `ASIGNADO` (RF-03). Si el ticket tenía SLA vencido y se reasigna,
+        registra el motivo en el historial (RF-09). Bloquea reasignaciones sobre
+        tickets en estado `CERRADO` con `409 Conflict`.
+      operationId: asignarTecnicoTicket
       security:
         - bearerAuth: []
       requestBody:
@@ -369,26 +385,26 @@ paths:
               $ref: '#/components/schemas/AsignacionTecnicoRequest'
       responses:
         '200':
-          description: Técnico asignado o reasignado correctamente a la incidencia.
+          description: Técnico asignado o reasignado correctamente al ticket.
           headers:
             X-Correlation-Id:
               $ref: '#/components/headers/CorrelationId'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidenciaResponse'
+                $ref: '#/components/schemas/TicketResponse'
         '400':
-          description: El cuerpo de la solicitud es inválido o falta `tecnicoId`.
+          description: Cuerpo inválido o identificador de técnico fuera de rango.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:37:00Z'
+                timestamp: '2026-12-05T09:20:00Z'
                 status: 400
                 error: Bad Request
                 message: Error de validación en la asignación del técnico.
-                path: /api/v1/incidencias/104/asignacion
+                path: /api/v1/tickets/104/asignacion
                 correlationId: 5e6f7a8b-3333-4444-8555-666677778888
                 details:
                   - field: tecnicoId
@@ -396,17 +412,17 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
-          description: No existe la incidencia o el técnico especificado en `SVC-TEC`.
+          description: No existe el ticket o el técnico especificado en `svc-directorio`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:37:05Z'
+                timestamp: '2026-12-05T09:20:05Z'
                 status: 404
                 error: Not Found
                 message: El técnico 99 no existe o no se encuentra activo.
-                path: /api/v1/incidencias/104/asignacion
+                path: /api/v1/tickets/104/asignacion
                 correlationId: 5e6f7a8b-3333-4444-8555-666677778888
         '409':
           description: Conflicto de negocio; un ticket en estado `CERRADO` no puede reasignarse (RF-09).
@@ -415,29 +431,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:37:10Z'
+                timestamp: '2026-12-05T09:20:10Z'
                 status: 409
                 error: Conflict
-                message: No es posible reasignar la incidencia 104 porque se encuentra en estado CERRADO.
-                path: /api/v1/incidencias/104/asignacion
+                message: No es posible reasignar el ticket 104 porque se encuentra en estado CERRADO.
+                path: /api/v1/tickets/104/asignacion
                 correlationId: 5e6f7a8b-3333-4444-8555-666677778888
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/incidencias/{incidenciaId}/estado:
+  /api/v1/tickets/{ticketId}/estado:
     parameters:
-      - $ref: '#/components/parameters/IncidenciaIdPath'
+      - $ref: '#/components/parameters/TicketIdPath'
       - $ref: '#/components/parameters/CorrelationIdHeader'
 
     patch:
       tags:
-        - Incidencias
-      summary: Actualizar el estado operativo de la incidencia
+        - Tickets
+      summary: Actualizar el estado operativo del ticket validando la máquina de estados
       description: |
-        Registra el avance del trabajo técnico (`EN_PROCESO`, `RESUELTO`, `CERRADO`),
-        detiene el conteo de SLA al resolverse y exige nota de cierre cuando pasa a
-        `RESUELTO` (RF-05). Rechaza transiciones inválidas con `409 Conflict` (RF-11).
-      operationId: actualizarEstadoIncidencia
+        Registra el avance del técnico (`EN_PROCESO`, `RESUELTO`, `CERRADO`), detiene el
+        conteo del SLA al pasar a `RESUELTO` y exige nota de cierre (RF-05). Rechaza
+        transiciones inválidas con `409 Conflict` (RF-11).
+      operationId: actualizarEstadoTicket
       security:
         - bearerAuth: []
       requestBody:
@@ -449,14 +465,14 @@ paths:
               $ref: '#/components/schemas/CambioEstadoRequest'
       responses:
         '200':
-          description: Estado de la incidencia actualizado correctamente.
+          description: Estado del ticket actualizado correctamente.
           headers:
             X-Correlation-Id:
               $ref: '#/components/headers/CorrelationId'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidenciaResponse'
+                $ref: '#/components/schemas/TicketResponse'
         '400':
           description: Estado no reconocido o falta nota de cierre al marcar como `RESUELTO`.
           content:
@@ -464,11 +480,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:38:00Z'
+                timestamp: '2026-12-05T09:22:00Z'
                 status: 400
                 error: Bad Request
-                message: Error de validación al cambiar el estado de la incidencia.
-                path: /api/v1/incidencias/104/estado
+                message: Error de validación al cambiar el estado del ticket.
+                path: /api/v1/tickets/104/estado
                 correlationId: 6f7a8b9c-4444-4555-9666-777788889999
                 details:
                   - field: notaCierre
@@ -476,17 +492,17 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
-          description: La incidencia especificada no existe.
+          description: El ticket especificado no existe.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:38:05Z'
+                timestamp: '2026-12-05T09:22:05Z'
                 status: 404
                 error: Not Found
-                message: La incidencia 999 no existe.
-                path: /api/v1/incidencias/999/estado
+                message: El ticket 999 no existe.
+                path: /api/v1/tickets/999/estado
                 correlationId: 6f7a8b9c-4444-4555-9666-777788889999
         '409':
           description: Transición de estado no permitida según la máquina de estados (RF-11).
@@ -495,11 +511,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                timestamp: '2026-12-02T16:38:10Z'
+                timestamp: '2026-12-05T09:22:10Z'
                 status: 409
                 error: Conflict
                 message: Transición no permitida de ABIERTO a CERRADO; debe pasar por ASIGNADO y RESUELTO.
-                path: /api/v1/incidencias/104/estado
+                path: /api/v1/tickets/104/estado
                 correlationId: 6f7a8b9c-4444-4555-9666-777788889999
         '500':
           $ref: '#/components/responses/InternalServerError'
@@ -510,13 +526,13 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Token JWT emitido tras autenticación y validado en el API Gateway (GW-01).
+      description: Token JWT emitido por svc-identidad y validado en el API Gateway (GW-01).
 
   parameters:
-    IncidenciaIdPath:
-      name: incidenciaId
+    TicketIdPath:
+      name: ticketId
       in: path
-      description: Identificador numérico único de la incidencia.
+      description: Identificador numérico único del ticket de incidencia.
       required: true
       schema:
         type: integer
@@ -536,7 +552,7 @@ components:
 
   headers:
     CorrelationId:
-      description: Identificador de correlación propagado o generado por SVC-INC.
+      description: Identificador de correlación propagado o generado por svc-incidencias.
       schema:
         type: string
         format: uuid
@@ -550,31 +566,31 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
           example:
-            timestamp: '2026-12-02T10:15:30Z'
+            timestamp: '2026-12-05T09:10:30Z'
             status: 401
             error: Unauthorized
             message: Se requiere un token Bearer JWT válido para acceder a este recurso.
-            path: /api/v1/incidencias
+            path: /api/v1/tickets
             correlationId: 9d12e3f4-1122-4a33-9b44-556677889900
 
     InternalServerError:
-      description: Error interno inesperado al procesar la solicitud en SVC-INC.
+      description: Error interno inesperado al procesar la solicitud en svc-incidencias.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
           example:
-            timestamp: '2026-12-02T10:15:45Z'
+            timestamp: '2026-12-05T09:10:45Z'
             status: 500
             error: Internal Server Error
-            message: Ocurrió un error interno inesperado al procesar la incidencia.
-            path: /api/v1/incidencias
+            message: Ocurrió un error interno inesperado al procesar el ticket.
+            path: /api/v1/tickets
             correlationId: a1b2c3d4-e5f6-4789-9012-3456789abcde
 
   schemas:
-    EstadoIncidencia:
+    EstadoTicket:
       type: string
-      description: Estados válidos del ciclo de vida de un ticket en SGIRI.
+      description: Estados válidos del ciclo de vida de un ticket en SGIRI Distribuido.
       enum:
         - ABIERTO
         - ASIGNADO
@@ -594,7 +610,7 @@ components:
         - OTRO
       example: FIBRA
 
-    PrioridadIncidencia:
+    PrioridadTicket:
       type: string
       description: Nivel de prioridad que determina el plazo objetivo del SLA.
       enum:
@@ -604,7 +620,7 @@ components:
         - BAJA
       example: ALTA
 
-    IncidenciaCreateRequest:
+    TicketCreateRequest:
       type: object
       required:
         - clienteCedula
@@ -648,7 +664,7 @@ components:
         tipoFalla:
           $ref: '#/components/schemas/TipoFalla'
         prioridad:
-          $ref: '#/components/schemas/PrioridadIncidencia'
+          $ref: '#/components/schemas/PrioridadTicket'
         titulo:
           type: string
           minLength: 5
@@ -660,7 +676,7 @@ components:
           maxLength: 1000
           example: El router ONT presenta luz LOS en rojo de forma continua desde las 08:30.
 
-    IncidenciaUpdateRequest:
+    TicketUpdateRequest:
       type: object
       required:
         - zona
@@ -685,7 +701,7 @@ components:
         tipoFalla:
           $ref: '#/components/schemas/TipoFalla'
         prioridad:
-          $ref: '#/components/schemas/PrioridadIncidencia'
+          $ref: '#/components/schemas/PrioridadTicket'
         titulo:
           type: string
           minLength: 5
@@ -706,7 +722,7 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Identificador del técnico disponible registrado en SVC-TEC.
+          description: Identificador del técnico disponible registrado en svc-directorio.
           example: 1
         motivoReasignacion:
           type: string
@@ -721,7 +737,7 @@ components:
         - estado
       properties:
         estado:
-          $ref: '#/components/schemas/EstadoIncidencia'
+          $ref: '#/components/schemas/EstadoTicket'
         notaCierre:
           type: string
           minLength: 5
@@ -731,7 +747,7 @@ components:
 
     TecnicoResumen:
       type: object
-      description: Resumen del técnico obtenido sincrónicamente desde SVC-TEC (ADR-002).
+      description: Resumen del técnico obtenido sincrónicamente desde svc-directorio (ADR-002).
       required:
         - id
         - nombre
@@ -756,19 +772,7 @@ components:
           format: int32
           example: 2
 
-    IncidenciaDetalleResponse:
-      allOf:
-        - $ref: '#/components/schemas/IncidenciaResponse'
-        - type: object
-          properties:
-            notaCierre:
-              type: string
-              nullable: true
-              example: null
-            tecnicoDetalle:
-              $ref: '#/components/schemas/TecnicoResumen'
-
-    IncidenciaResponse:
+    TicketResponse:
       type: object
       required:
         - id
@@ -818,9 +822,9 @@ components:
         tipoFalla:
           $ref: '#/components/schemas/TipoFalla'
         prioridad:
-          $ref: '#/components/schemas/PrioridadIncidencia'
+          $ref: '#/components/schemas/PrioridadTicket'
         estado:
-          $ref: '#/components/schemas/EstadoIncidencia'
+          $ref: '#/components/schemas/EstadoTicket'
         titulo:
           type: string
           example: Corte total de fibra óptica en sector sur
@@ -844,15 +848,27 @@ components:
         slaVencimientoEn:
           type: string
           format: date-time
-          example: '2026-12-02T14:16:00Z'
+          example: '2026-12-05T13:12:00Z'
         creadoEn:
           type: string
           format: date-time
-          example: '2026-12-02T10:16:00Z'
+          example: '2026-12-05T09:12:00Z'
         actualizadoEn:
           type: string
           format: date-time
-          example: '2026-12-02T10:16:00Z'
+          example: '2026-12-05T09:12:00Z'
+
+    TicketDetalleResponse:
+      allOf:
+        - $ref: '#/components/schemas/TicketResponse'
+        - type: object
+          properties:
+            notaCierre:
+              type: string
+              nullable: true
+              example: null
+            tecnicoDetalle:
+              $ref: '#/components/schemas/TecnicoResumen'
 
     PaginacionMeta:
       type: object
@@ -887,7 +903,7 @@ components:
           type: boolean
           example: false
 
-    IncidenciaPaginadaResponse:
+    TicketPaginadoResponse:
       type: object
       required:
         - items
@@ -896,7 +912,7 @@ components:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/IncidenciaResponse'
+            $ref: '#/components/schemas/TicketResponse'
         pagination:
           $ref: '#/components/schemas/PaginacionMeta'
 
@@ -915,7 +931,7 @@ components:
 
     ErrorResponse:
       type: object
-      description: Formato único estándar para todas las respuestas de error de SVC-INC.
+      description: Formato único estándar para todas las respuestas de error de svc-incidencias.
       required:
         - timestamp
         - status
@@ -927,7 +943,7 @@ components:
         timestamp:
           type: string
           format: date-time
-          example: '2026-12-02T10:15:00Z'
+          example: '2026-12-05T09:10:00Z'
         status:
           type: integer
           format: int32
@@ -940,7 +956,7 @@ components:
           example: Error de validación en los datos enviados.
         path:
           type: string
-          example: /api/v1/incidencias
+          example: /api/v1/tickets
         correlationId:
           type: string
           format: uuid
