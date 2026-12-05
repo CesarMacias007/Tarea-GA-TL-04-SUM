@@ -11,23 +11,52 @@ Diseñar, validar y documentar el contrato OpenAPI 3.0 del microservicio princip
 
 ## Microservicio documentado
 
-- **`servicio-incidencias` (`SVC-INC`)**: microservicio central de SGIRI Distribuido encargado del ciclo de vida de los tickets de incidencias técnicas de un proveedor de servicios de internet (alta de incidencia, consulta paginada y por número de ticket, asignación y reasignación a técnicos, actualización de estado con control de transiciones y seguimiento del SLA). Se expone detrás del API Gateway (`GW-01`) con autenticación Bearer JWT (`RNF-05`) y formato único de errores.
+- **`svc-incidencias` (`servicio-incidencias`)**: microservicio central de SGIRI Distribuido encargado del ciclo de vida de los tickets de incidencias técnicas (listado paginado con filtros, registro con idempotencia, consulta por identificador con resumen de técnico, actualización, asignación/reasignación y control de transiciones de estado). Se expone detrás del API Gateway (`GW-01`) sobre `/api/v1/tickets` con autenticación Bearer JWT (`RNF-05`) y formato único de errores `ErrorResponse`.
 
 ## Estructura del repositorio
 
 ```text
 Tarea-GA-TL-04-SUM/
+├── .gitignore
 ├── README.md
-└── docs/                                      # Documento breve en LaTeX (1-2 páginas) y su PDF compilado
+└── docs/
+    ├── GA-TL-04-diseno-api.tex                    # Documento breve (1-2 páginas) con diseño, trazabilidad, aportes e IA
+    ├── GA-TL-04-diseno-api.pdf                    # PDF compilado (2 páginas)
     ├── api/
-    │   ├── openapi.yaml                       # Contrato OpenAPI 3.0 validado en Swagger Editor
-    │   ├── *.postman_collection.json          # Colección Postman con variables y ejemplos sincronizados
-    │   ├── *.postman_environment.json         # Variables de entorno (base_url y token)
-    │   └── evidencias/                        # Captura de validación en Swagger Editor con fecha y hora
-    └── sga/                                   # Documento PDF de 1 página para entrega en el SGA
+    │   ├── openapi.yaml                           # Contrato OpenAPI 3.0.3 validado en Swagger Editor
+    │   ├── sgiri-tickets.postman_collection.json  # Colección Postman v2.1 con ejemplos sincronizados 1:1
+    │   ├── sgiri-local.postman_environment.json   # Variables de entorno: base_url y token
+    │   └── evidencias/                            # Captura de validación en Swagger Editor con fecha y hora
+    └── sga/
+        ├── sga-entrega.tex                        # Portada institucional UTEQ para el SGA
+        ├── sga-entrega.pdf                        # PDF de 1 sola página con URL en una línea para el SGA
+        ├── logo-uteq.png
+        └── logo-facultad.png
 ```
 
-## Validación y compilación
+## Validación y compilación reproducible
 
-- **Contrato OpenAPI:** validar `docs/api/openapi.yaml` en [Swagger Editor](https://editor.swagger.io/).
-- **Documento LaTeX:** las instrucciones exactas de compilación con `pdflatex` se añadirán al incorporar los archivos fuente en `docs/`.
+### 1. Validación del contrato OpenAPI 3.0
+1. Abrir [Swagger Editor](https://editor.swagger.io/).
+2. Importar o pegar `docs/api/openapi.yaml` y verificar que no existan errores ni advertencias.
+3. En Postman, importar `docs/api/sgiri-tickets.postman_collection.json` y `docs/api/sgiri-local.postman_environment.json` (variables `base_url` y `token`).
+
+### 2. Compilación de los documentos LaTeX (desde un clon limpio)
+
+Requiere `pdflatex` (MiKTeX o TeX Live) con soporte para español (`babel`), `lmodern`, `microtype`, `booktabs`, `tabularx`, `float`, `enumitem`, `titlesec`, `tikz`, `mathptmx` y `hyperref`.
+
+**Documento técnico breve (`docs/GA-TL-04-diseno-api.pdf`):**
+
+```bash
+cd docs
+pdflatex -interaction=nonstopmode GA-TL-04-diseno-api.tex
+pdflatex -interaction=nonstopmode GA-TL-04-diseno-api.tex
+```
+
+**Portada de 1 página para el SGA (`docs/sga/sga-entrega.pdf`):**
+
+```bash
+cd docs/sga
+pdflatex -interaction=nonstopmode sga-entrega.tex
+pdflatex -interaction=nonstopmode sga-entrega.tex
+```
