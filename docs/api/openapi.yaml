@@ -18,7 +18,7 @@ info:
     - Prevención de duplicados en creación (`POST`) mediante `Idempotency-Key`.
     - Formato único `ErrorResponse` para todas las respuestas de error.
   contact:
-    name: César Abraham Macías Vásquez — Calidad SGIRI (ISR-701)
+    name: César Abrahan Macías Vásquez — Calidad SGIRI (ISR-701)
     email: cmaciasv4@uteq.edu.ec
 
 servers:

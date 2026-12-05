@@ -2,7 +2,7 @@
 
 - **Asignatura:** Aplicaciones Distribuidas (ISR-701) — Paralelo B · SPA 2026–2027
 - **Actividad:** GA-TL-04 —SUM— Taller de diseño y documentación del API REST con OpenAPI 3 (Modalidad Individual)
-- **Estudiante:** César Abraham Macías Vásquez (`@CesarMacias007`)
+- **Estudiante:** César Abrahan Macías Vásquez (`@CesarMacias007`)
 - **Proyecto Fin de Curso (PFC):** **SGIRI Distribuido** — Sistema de Gestión de Incidencias Técnicas ([repositorio base del PFC](https://github.com/Amendozab5/sgiri-distribuido))
 
 ## Objetivo de la actividad
@@ -26,7 +26,8 @@ Tarea-GA-TL-04-SUM/
     │   ├── openapi.yaml                           # Contrato OpenAPI 3.0.3 validado en Swagger Editor
     │   ├── sgiri-tickets.postman_collection.json  # Colección Postman v2.1 con ejemplos sincronizados 1:1
     │   ├── sgiri-local.postman_environment.json   # Variables de entorno: base_url y token
-    │   └── evidencias/                            # Captura de validación en Swagger Editor con fecha y hora
+    │   └── evidencias/
+    │       └── validacion-swagger-editor.jpg      # Captura de validación en Swagger Editor con fecha y hora
     └── sga/
         ├── sga-entrega.tex                        # Portada institucional UTEQ para el SGA
         ├── sga-entrega.pdf                        # PDF de 1 sola página con URL en una línea para el SGA
